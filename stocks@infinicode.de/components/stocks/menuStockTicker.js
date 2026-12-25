@@ -24,7 +24,7 @@ const TICKER_ITEM_VARIATION = {
 export const MenuStockTicker = GObject.registerClass({
   GTypeName: 'StockExtension_MenuStockTicker'
 }, class MenuStockTicker extends St.BoxLayout {
-  _init (settings) {
+  _init (settings, mainEventHandler) {
     super._init({
       style_class: 'menu-stock-ticker',
       y_align: Clutter.ActorAlign.CENTER,
@@ -41,6 +41,7 @@ export const MenuStockTicker = GObject.registerClass({
     this._lastRenderSignature = null
 
     this._settings = settings
+    this._mainEventHandler = mainEventHandler
     this._sync().catch(e => console.error(e))
 
     this.connect('destroy', this._onDestroy.bind(this))
@@ -58,6 +59,12 @@ export const MenuStockTicker = GObject.registerClass({
         return
       }
 
+      this._sync().catch(e => console.error(e))
+    })
+
+    this._networkRestoredId = this._mainEventHandler.connect('network-restored', () => {
+      this._quoteSummariesCache = null
+      this._lastFetchTime = 0
       this._sync().catch(e => console.error(e))
     })
 
@@ -350,6 +357,10 @@ export const MenuStockTicker = GObject.registerClass({
 
     if (this._settingsChangedId) {
       this._settings.disconnect(this._settingsChangedId)
+    }
+
+    if (this._networkRestoredId) {
+      this._mainEventHandler.disconnect(this._networkRestoredId)
     }
 
     if (this._showLoadingInfoTimeoutId) {

@@ -21,6 +21,7 @@
  *
  */
 
+import Gio from 'gi://Gio'
 import Clutter from 'gi://Clutter'
 import GObject from 'gi://GObject'
 import St from 'gi://St'
@@ -48,6 +49,7 @@ const StocksMenuButton = GObject.registerClass(class StocksMenuButton extends Pa
   _init ({ settings, extensionObject }) {
     this._previousPanelPosition = null
     this._settingsChangedId = null
+    this._networkRestoredTimeoutId = null
 
     this._settings = new SettingsHandler(settings)
     this._extensionObject = extensionObject
@@ -63,7 +65,7 @@ const StocksMenuButton = GObject.registerClass(class StocksMenuButton extends Pa
     super._init(menuAlignment, _('Stocks'))
     this.add_style_class_name('stocks-extension')
 
-    this.add_child(new MenuStockTicker(this._settings))
+    this.add_child(new MenuStockTicker(this._settings, this._mainEventHandler))
 
     const bin = new St.Widget({ style_class: 'stocks-extension' })
     bin._delegate = this
@@ -85,6 +87,31 @@ const StocksMenuButton = GObject.registerClass(class StocksMenuButton extends Pa
     this.menu.connect('destroy', this._destroyExtension.bind(this))
     this.menu.connect('open-state-changed', (menu, isOpen) => {
       this._mainEventHandler.emit('open-state-changed', { isOpen })
+    })
+
+    this._networkMonitor = Gio.NetworkMonitor.get_default()
+    this._networkChangedId = this._networkMonitor.connect('network-changed', (monitor, available) => {
+      if (!available) {
+        if (this._networkRestoredTimeoutId) {
+          clearTimeout(this._networkRestoredTimeoutId)
+          this._networkRestoredTimeoutId = null
+        }
+        return
+      }
+
+      if (this._networkRestoredTimeoutId) {
+        clearTimeout(this._networkRestoredTimeoutId)
+      }
+
+      this._networkRestoredTimeoutId = setTimeout(() => {
+        this._networkRestoredTimeoutId = null
+        if (!this._networkMonitor.network_available) {
+          return
+        }
+
+        clearCache()
+        this._mainEventHandler.emit('network-restored')
+      }, 2000)
     })
 
     this._sync()
@@ -127,6 +154,14 @@ const StocksMenuButton = GObject.registerClass(class StocksMenuButton extends Pa
   _destroyExtension () {
     if (this._settingsChangedId) {
       this._settings.disconnect(this._settingsChangedId)
+    }
+
+    if (this._networkChangedId) {
+      this._networkMonitor.disconnect(this._networkChangedId)
+    }
+
+    if (this._networkRestoredTimeoutId) {
+      clearTimeout(this._networkRestoredTimeoutId)
     }
   }
 })

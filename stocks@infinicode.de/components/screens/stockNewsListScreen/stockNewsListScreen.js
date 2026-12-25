@@ -79,6 +79,10 @@ export const StockNewsListScreen = GObject.registerClass({
 
     this._searchBar.connect('text-change', (sender, searchText) => this._filter_results(searchText))
 
+    this._networkRestoredId = this._mainEventHandler.connect('network-restored', () => {
+      this._loadData().catch(e => console.error(e))
+    })
+
     this._list.connect('clicked-item', (sender, item) => Gio.AppInfo.launch_default_for_uri_async(item.cardItem.Link, null, null, null))
 
     this._loadData().catch(e => console.error(e))
@@ -135,6 +139,10 @@ export const StockNewsListScreen = GObject.registerClass({
   _onDestroy () {
     if (this._showLoadingInfoTimeoutId) {
       clearTimeout(this._showLoadingInfoTimeoutId)
+    }
+
+    if (this._networkRestoredId) {
+      this._mainEventHandler.disconnect(this._networkRestoredId)
     }
   }
 })

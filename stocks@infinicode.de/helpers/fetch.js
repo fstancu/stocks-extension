@@ -3,6 +3,7 @@ import Soup from 'gi://Soup'
 
 const DEFAULT_TIME_OUT_IN_SECONDS = 10
 const DEFAULT_CHROME_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+const RETRY_DELAYS_MS = [1000, 3000, 7000]
 
 
 const Response = class {
@@ -70,45 +71,49 @@ const generateQueryString = params => {
   return `?${paramKeyValues.join('&')}`
 }
 
-export const fetch = ({ url, method = 'GET', headers, queryParameters, customHttpSession, cookies = null, cancellable = null }) => {
-  return new Promise((resolve, reject) => {
-    url = url + generateQueryString(queryParameters)
+export const fetch = async ({ url, method = 'GET', headers, queryParameters, customHttpSession, cookies = null, cancellable = null }) => {
+  url += generateQueryString(queryParameters)
 
-    // console.log(`Fetching url: ${url}`)
+  const httpSession = customHttpSession || new Soup.Session({ timeout: DEFAULT_TIME_OUT_IN_SECONDS })
 
-    const request_message = Soup.Message.new(method, url)
+  for (let attempt = 0; ; attempt++) {
+    const requestMessage = Soup.Message.new(method, url)
 
-    // Always force the User-Agent header
-    request_message.request_headers.append('User-Agent', DEFAULT_CHROME_USER_AGENT)
+    requestMessage.request_headers.append('User-Agent', DEFAULT_CHROME_USER_AGENT)
 
     if (headers) {
-      appendHeaders(request_message, headers)
+      appendHeaders(requestMessage, headers)
     }
 
     if (cookies) {
-      appendCookies(request_message, cookies)
+      appendCookies(requestMessage, cookies)
     }
 
-    const httpSession = customHttpSession || new Soup.Session({ timeout: DEFAULT_TIME_OUT_IN_SECONDS })
+    try {
+      const body = await new Promise((resolve, reject) => {
+        httpSession.send_and_read_async(requestMessage, null, cancellable, (source, responseMessage) => {
+          try {
+            const bytes = httpSession.send_and_read_finish(responseMessage)
+            resolve(new TextDecoder().decode(bytes.get_data()))
+          } catch (e) {
+            reject(e)
+          }
+        })
+      })
 
-    httpSession.send_and_read_async(request_message, null, cancellable, (source, response_message) => {
-      let body = ''
-
-      try {
-        const bytes = httpSession.send_and_read_finish(response_message)
-        const decoder = new TextDecoder()
-        body = decoder.decode(bytes.get_data())
-      } catch (e) {
-        if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
-          reject(e)
-          return
-        }
-        console.error(`Could not parse soup response body ${e}`)
+      return new Response(requestMessage, body)
+    } catch (e) {
+      if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+        throw e
       }
 
-      const response = new Response(request_message, body)
+      if (attempt < RETRY_DELAYS_MS.length) {
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+        continue
+      }
 
-      resolve(response)
-    })
-  })
+      console.error(`Could not fetch response after retries ${e}`)
+      return new Response(requestMessage, '')
+    }
+  }
 }

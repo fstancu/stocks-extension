@@ -119,6 +119,10 @@ export const StockTransactionsScreen = GObject.registerClass({
       }
     })
 
+    this._networkRestoredId = this._mainEventHandler.connect('network-restored', () => {
+      this._sync().catch(e => console.error(e))
+    })
+
     this.connect('destroy', this._onDestroy.bind(this))
 
     this._sync().catch(e => console.error(e))
@@ -163,6 +167,10 @@ export const StockTransactionsScreen = GObject.registerClass({
   _onDestroy () {
     if (this._settingsChangedId) {
       this._settings.disconnect(this._settingsChangedId)
+    }
+
+    if (this._networkRestoredId) {
+      this._mainEventHandler.disconnect(this._networkRestoredId)
     }
   }
 })

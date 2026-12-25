@@ -31,7 +31,18 @@ export const StockDetailsScreen = GObject.registerClass({
     this._selectedChartRange = CHART_RANGES.INTRADAY
     this._quoteSummary = null
 
+    this._networkRestoredId = this._mainEventHandler.connect('network-restored', () => {
+      this._sync().catch(e => console.error(e))
+    })
+
+    this.connect('destroy', this._onDestroy.bind(this))
     this._sync().catch(e => console.error(e))
+  }
+
+  _onDestroy () {
+    if (this._networkRestoredId) {
+      this._mainEventHandler.disconnect(this._networkRestoredId)
+    }
   }
 
   async _sync () {

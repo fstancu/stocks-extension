@@ -67,6 +67,10 @@ export const StockOverviewScreen = GObject.registerClass({
       }
     })
 
+    this._networkRestoredId = this._mainEventHandler.connect('network-restored', () => {
+      this._loadData().catch(e => console.error(e))
+    })
+
     this._list.connect('clicked-item', (sender, item) => this._mainEventHandler.emit('show-screen', {
       screen: 'stock-details',
       additionalData: {
@@ -208,6 +212,10 @@ export const StockOverviewScreen = GObject.registerClass({
 
     if (this._settingsChangedId) {
       this._settings.disconnect(this._settingsChangedId)
+    }
+
+    if (this._networkRestoredId) {
+      this._mainEventHandler.disconnect(this._networkRestoredId)
     }
   }
 })
