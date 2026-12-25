@@ -38,6 +38,7 @@ export const MenuStockTicker = GObject.registerClass({
     this._cancellable = new Gio.Cancellable()
     this._quoteSummariesCache = null
     this._lastFetchTime = 0
+    this._lastRenderSignature = null
 
     this._settings = settings
     this._sync().catch(e => console.error(e))
@@ -89,7 +90,10 @@ export const MenuStockTicker = GObject.registerClass({
 
     if (shouldFetch) {
       this._lastFetchTime = now
-      this._showLoadingInfoTimeoutId = setTimeout(this._showInfoMessage.bind(this), 500)
+
+      if (!this._quoteSummariesCache) {
+        this._showLoadingInfoTimeoutId = setTimeout(this._showInfoMessage.bind(this), 500)
+      }
 
       const [yahooQuoteSummaries, otherQuoteSummaries] = await Promise.all([
         FinanceService.getQuoteSummaryList({
@@ -107,7 +111,10 @@ export const MenuStockTicker = GObject.registerClass({
         })))
       ])
 
-      clearTimeout(this._showLoadingInfoTimeoutId)
+      if (this._showLoadingInfoTimeoutId) {
+        clearTimeout(this._showLoadingInfoTimeoutId)
+        this._showLoadingInfoTimeoutId = null
+      }
 
       this._quoteSummariesCache = [...yahooQuoteSummaries, ...otherQuoteSummaries]
     }
@@ -116,7 +123,25 @@ export const MenuStockTicker = GObject.registerClass({
     this._createMenuTicker({ tickerBatch, quoteSummaries: this._quoteSummariesCache })
   }
 
+  _buildRenderSignature (tickerBatch, quoteSummaries) {
+    const variation = this._settings.ticker_display_variation
+    const offMarket = this._settings.show_ticker_off_market_prices
+    const parts = tickerBatch.map(({ symbol, provider }) => {
+      const quoteSummary = quoteSummaries?.find(item => item.Symbol === symbol && item.Provider === provider)
+      if (!quoteSummary) return `${provider}:${symbol}:none`
+      const info = this._generateTickerInformation(quoteSummary)
+      return `${provider}:${symbol}:${info.name}:${info.currencySymbol}:${roundOrDefault(info.price)}:${roundOrDefault(info.change)}:${roundOrDefault(info.changePercent)}:${info.marketTag || ''}`
+    })
+    return `${variation}|${offMarket}|${parts.join('||')}`
+  }
+
   _createMenuTicker ({ tickerBatch, quoteSummaries }) {
+    const signature = this._buildRenderSignature(tickerBatch, quoteSummaries)
+    if (signature === this._lastRenderSignature) {
+      return
+    }
+    this._lastRenderSignature = signature
+
     this.destroy_all_children()
 
     const tickerItemCreationFn = this._getTickerItemCreationFunction()
@@ -265,6 +290,7 @@ export const MenuStockTicker = GObject.registerClass({
   }
 
   _showInfoMessage (message) {
+    this._lastRenderSignature = null
     this.destroy_all_children()
 
     const infoMessageBin = new St.Bin({
